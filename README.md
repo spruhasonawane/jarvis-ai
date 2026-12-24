@@ -1,4 +1,4 @@
-# 🤖 JARVIS – AI-Powered Desktop Assistant
+# 🤖 JARVIS – AI-Powered Assistant
 
 **An intelligent, voice-enabled desktop assistant with gesture control, facial recognition, emotion detection, and smart automation.**
 
