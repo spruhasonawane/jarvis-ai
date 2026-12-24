@@ -1,0 +1,1971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS - NEURAL INTERFACE</title>
+<!-- Socket.IO -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<!-- MediaPipe IN BROWSER — gesture works without server -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+:root{
+  --c:#00d4ff;
+  --o:#ff6b35;
+  --g:#00ff88;
+  --r:#ff3355;
+  --y:#ffe100;
+  --p:#aa44ff;
+  --bg:#000505;
+  --pn:rgba(0,5,15,0.98);
+  --glow-primary: 0 0 20px rgba(0,212,255,0.8);
+  --glow-strong: 0 0 40px rgba(0,212,255,1);
+  --glow-secondary: 0 0 15px rgba(255,107,53,0.8);
+}
+
+html{
+  overflow-y:scroll;
+  scrollbar-width:thin;
+  scrollbar-color:rgba(0,212,255,.5) rgba(0,5,15,0.9);
+  background:var(--bg);
+}
+
+html::-webkit-scrollbar{width:6px;}
+html::-webkit-scrollbar-track{background:rgba(0,5,15,0.9);}
+html::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--c),var(--p));border-radius:3px;box-shadow:0 0 10px rgba(0,212,255,0.6);}
+
+body{
+  min-height:100vh;
+  background:linear-gradient(135deg, #000505 0%, #0a0a15 25%, #000505 50%, #050a15 75%, #000505 100%);
+  background-attachment:fixed;
+  color:var(--c);
+  font-family:'Share Tech Mono',monospace;
+  font-size:12px;
+  position:relative;
+  overflow-x:hidden;
+}
+
+/* ANIMATED BACKGROUND */
+body::before{
+  content:'';
+  position:fixed;
+  inset:0;
+  background-image:
+    radial-gradient(circle at 20% 50%, rgba(0,212,255,0.08) 0%, transparent 50%),
+    radial-gradient(circle at 80% 80%, rgba(255,107,53,0.06) 0%, transparent 50%),
+    linear-gradient(rgba(0,212,255,0.02)1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,212,255,0.02)1px,transparent 1px);
+  background-size:100% 100%, 100% 100%, 40px 40px, 40px 40px;
+  pointer-events:none;
+  z-index:0;
+  animation:bgShift 20s ease infinite;
+}
+
+@keyframes bgShift {
+  0%, 100% { background-position: 0% 0%, 0% 0%, 0 0, 0 0; }
+  50% { background-position: 2% 2%, -2% -2%, 0 0, 0 0; }
+}
+
+/* SCAN LINES */
+body::after{
+  content:'';
+  position:fixed;
+  inset:0;
+  background:repeating-linear-gradient(
+    0deg,
+    rgba(0,212,255,0.03)0px,
+    rgba(0,212,255,0.03)1px,
+    transparent 1px,
+    transparent 2px
+  );
+  pointer-events:none;
+  z-index:1;
+  animation:scanlines 6s linear infinite;
+}
+
+@keyframes scanlines {
+  0% { transform:translateY(0); }
+  100% { transform:translateY(10px); }
+}
+
+#app{
+  position:relative;
+  z-index:2;
+  display:flex;
+  flex-direction:column;
+  min-height:100vh;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* HEADER — ULTRA IMPRESSIVE */
+/* ═══════════════════════════════════════════════════════════════ */
+#hdr{
+  position:sticky;
+  top:0;
+  z-index:300;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:12px 24px;
+  height:60px;
+  background:linear-gradient(180deg, rgba(0,5,15,0.99) 0%, rgba(0,10,25,0.95) 100%);
+  border-bottom:2px solid rgba(0,212,255,0.35);
+  box-shadow:0 0 50px rgba(0,212,255,0.3), inset 0 0 30px rgba(0,212,255,0.1);
+  backdrop-filter:blur(10px);
+  position:relative;
+  overflow:hidden;
+}
+
+#hdr::before{
+  content:'';
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  height:1px;
+  background:linear-gradient(90deg, transparent, rgba(0,212,255,0.8), transparent);
+  animation:topGlow 2.5s ease-in-out infinite;
+}
+
+@keyframes topGlow {
+  0%, 100% { opacity:0.3; }
+  50% { opacity:1; }
+}
+
+.logo{
+  font-family:'Orbitron',monospace;
+  font-size:28px;
+  font-weight:900;
+  letter-spacing:12px;
+  background:linear-gradient(90deg, #00d4ff, #aa44ff, #00d4ff);
+  background-size:200% 100%;
+  -webkit-background-clip:text;
+  -webkit-text-fill-color:transparent;
+  background-clip:text;
+  text-shadow:0 0 40px rgba(0,212,255,0.9);
+  filter:drop-shadow(0 0 30px rgba(0,212,255,0.7));
+  animation:logoShine 3s ease infinite, logoFloat 4s ease-in-out infinite;
+}
+
+@keyframes logoShine {
+  0% { background-position:0% center; }
+  50% { background-position:100% center; }
+  100% { background-position:0% center; }
+}
+
+@keyframes logoFloat {
+  0%, 100% { transform:translateY(0) scale(1); }
+  50% { transform:translateY(-3px) scale(1.02); }
+}
+
+.hr{
+  display:flex;
+  align-items:center;
+  gap:20px;
+}
+
+.dots{
+  display:flex;
+  gap:16px;
+}
+
+.dot{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:9px;
+  letter-spacing:2px;
+  color:rgba(0,212,255,0.7);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+.d{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  animation:dB 2s ease-in-out infinite;
+  box-shadow:0 0 12px currentColor;
+  border:1px solid currentColor;
+}
+
+@keyframes dB{
+  0%, 100%{opacity:0.6;transform:scale(1);}
+  50%{opacity:1;transform:scale(1.3);}
+}
+
+#clk{
+  font-family:'Orbitron',monospace;
+  font-size:16px;
+  color:var(--o);
+  text-shadow:var(--glow-secondary);
+  letter-spacing:2px;
+  font-weight:700;
+  min-width:90px;
+  text-align:right;
+  animation:clockPulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes clockPulse {
+  from { text-shadow:var(--glow-secondary); }
+  to { text-shadow:0 0 25px rgba(255,107,53,1); }
+}
+
+.hb{
+  background:linear-gradient(135deg, rgba(0,212,255,0.12), rgba(0,212,255,0.05));
+  border:1.5px solid rgba(0,212,255,0.4);
+  color:var(--g);
+  font-family:'Orbitron',monospace;
+  font-size:10px;
+  letter-spacing:2px;
+  padding:6px 14px;
+  cursor:pointer;
+  border-radius:6px;
+  transition:all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  text-transform:uppercase;
+  font-weight:700;
+  position:relative;
+  overflow:hidden;
+  box-shadow:0 0 15px rgba(0,212,255,0.3);
+}
+
+.hb::before{
+  content:'';
+  position:absolute;
+  top:0;
+  left:-100%;
+  width:100%;
+  height:100%;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,0.2), transparent);
+  animation:btnShine 2s infinite;
+}
+
+@keyframes btnShine {
+  0% { left:-100%; }
+  100% { left:100%; }
+}
+
+.hb:hover{
+  background:linear-gradient(135deg, rgba(0,212,255,0.25), rgba(0,212,255,0.15));
+  border-color:rgba(0,212,255,0.8);
+  box-shadow:0 0 30px rgba(0,212,255,0.6);
+  transform:translateY(-2px);
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* MAIN GRID */
+/* ═══════════════════════════════════════════════════════════════ */
+#main{
+  display:grid;
+  grid-template-columns:240px 1fr 240px;
+  gap:3px;
+  background:rgba(0,212,255,0.12);
+  padding:3px;
+  flex:1;
+  margin:3px;
+  border-radius:2px;
+  box-shadow:inset 0 0 40px rgba(0,212,255,0.08);
+}
+
+.col{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+  background:rgba(0,212,255,0.08);
+}
+
+.p{
+  background:linear-gradient(135deg, rgba(0,5,15,0.99) 0%, rgba(0,10,20,0.97) 100%);
+  padding:14px;
+  position:relative;
+  overflow:hidden;
+  border:1px solid rgba(0,212,255,0.2);
+  border-radius:1px;
+  box-shadow:
+    0 0 30px rgba(0,212,255,0.15),
+    inset 0 0 20px rgba(0,212,255,0.08);
+  transition:all 0.3s ease;
+}
+
+.p:hover{
+  box-shadow:
+    0 0 50px rgba(0,212,255,0.3),
+    inset 0 0 30px rgba(0,212,255,0.12);
+  border-color:rgba(0,212,255,0.35);
+  transform:translateY(-2px);
+}
+
+.p::after{
+  content:'';
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  height:1px;
+  background:linear-gradient(90deg,transparent,rgba(0,212,255,0.5),transparent);
+  animation:panelGlow 2s ease-in-out infinite;
+}
+
+@keyframes panelGlow {
+  0%, 100% { opacity:0.3; }
+  50% { opacity:1; }
+}
+
+.pt{
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:3px;
+  color:rgba(0,212,255,0.6);
+  margin-bottom:10px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+.pt::after{
+  content:'';
+  flex:1;
+  height:1px;
+  background:linear-gradient(90deg,rgba(0,212,255,0.2),transparent);
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* FOOTER */
+/* ═══════════════════════════════════════════════════════════════ */
+#ftr{
+  position:sticky;
+  bottom:0;
+  z-index:300;
+  background:linear-gradient(180deg, rgba(0,10,25,0.95) 0%, rgba(0,5,15,0.99) 100%);
+  border-top:2px solid rgba(0,212,255,0.35);
+  box-shadow:0 0 50px rgba(0,212,255,0.3), inset 0 0 30px rgba(0,212,255,0.1);
+  padding:10px 14px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  backdrop-filter:blur(10px);
+  position:relative;
+}
+
+#ftr::before{
+  content:'';
+  position:absolute;
+  bottom:0;
+  left:0;
+  right:0;
+  height:1px;
+  background:linear-gradient(90deg, transparent, rgba(0,212,255,0.8), transparent);
+  animation:topGlow 2.5s ease-in-out infinite;
+}
+
+.fl{
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:3px;
+  color:rgba(0,212,255,0.5);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+.qb{
+  background:linear-gradient(135deg, rgba(0,212,255,0.1), rgba(0,212,255,0.05));
+  border:1px solid rgba(0,212,255,0.25);
+  color:rgba(0,212,255,0.8);
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px;
+  padding:6px 11px;
+  cursor:pointer;
+  transition:all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  border-radius:4px;
+  position:relative;
+  overflow:hidden;
+  font-weight:700;
+  text-transform:uppercase;
+}
+
+.qb::before{
+  content:'';
+  position:absolute;
+  top:0;
+  left:-100%;
+  width:100%;
+  height:100%;
+  background:linear-gradient(90deg, transparent, rgba(0,255,136,0.2), transparent);
+  animation:btnShine 2.5s infinite;
+}
+
+.qb:hover{
+  background:linear-gradient(135deg, rgba(0,212,255,0.25), rgba(0,212,255,0.15));
+  border-color:rgba(0,212,255,0.6);
+  box-shadow:0 0 20px rgba(0,212,255,0.4);
+  transform:scale(1.05);
+}
+
+#alrt{
+  margin-left:auto;
+  font-size:10px;
+  color:var(--g);
+  animation:alertPulse 2s ease-in-out infinite;
+  white-space:nowrap;
+  font-weight:700;
+  letter-spacing:1px;
+}
+
+@keyframes alertPulse {
+  0%, 100% { opacity:0.8; }
+  50% { opacity:1; text-shadow:0 0 15px rgba(0,255,136,0.8); }
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* FACE DETECTION */
+/* ═══════════════════════════════════════════════════════════════ */
+#faceBox{
+  position:relative;
+  border:1px solid rgba(0,212,255,0.3);
+  overflow:hidden;
+  background:linear-gradient(135deg, #000 0%, #050a15 100%);
+  border-radius:2px;
+  box-shadow:inset 0 0 25px rgba(0,212,255,0.12);
+}
+
+#faceVid{
+  width:100%;
+  height:160px;
+  object-fit:cover;
+  display:block;
+  opacity:0.92;
+  transform:scaleX(-1);
+  filter:brightness(1.1) contrast(1.1);
+}
+
+#faceOverlay{
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+
+#scanL{
+  position:absolute;
+  left:0;
+  right:0;
+  height:3px;
+  background:linear-gradient(90deg,transparent,rgba(0,212,255,0.9),transparent);
+  box-shadow:0 0 15px rgba(0,212,255,0.8);
+  animation:scanAnim 2.5s linear infinite;
+}
+
+@keyframes scanAnim{
+  0%{top:0;}
+  100%{top:100%;}
+}
+
+.cn{
+  position:absolute;
+  width:16px;
+  height:16px;
+  border-color:rgba(0,212,255,0.6);
+  border-style:solid;
+  border-width:0;
+  box-shadow:0 0 8px rgba(0,212,255,0.5);
+}
+
+.tl{top:6px;left:6px;border-top-width:2px;border-left-width:2px;}
+.tr{top:6px;right:6px;border-top-width:2px;border-right-width:2px;}
+.bl{bottom:6px;left:6px;border-bottom-width:2px;border-left-width:2px;}
+.br{bottom:6px;right:6px;border-bottom-width:2px;border-right-width:2px;}
+
+.fd{
+  margin-top:10px;
+  font-size:11px;
+  line-height:1.9;
+}
+
+.fn{
+  font-family:'Orbitron',monospace;
+  font-size:13px;
+  color:var(--c);
+  font-weight:700;
+  text-shadow:var(--glow-primary);
+}
+
+.bdg{
+  display:inline-block;
+  border:1px solid rgba(0,255,136,0.5);
+  font-size:8px;
+  padding:2px 9px;
+  letter-spacing:2px;
+  margin-top:3px;
+  border-radius:3px;
+  background:rgba(0,255,136,0.05);
+  color:var(--g);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* EMOTION BARS */
+/* ═══════════════════════════════════════════════════════════════ */
+.eb{
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.er{
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+
+.el{
+  width:60px;
+  text-align:right;
+  font-size:8px;
+  color:rgba(0,212,255,0.6);
+  flex-shrink:0;
+  font-weight:700;
+}
+
+.ebg{
+  flex:1;
+  height:5px;
+  background:rgba(0,212,255,0.08);
+  border:1px solid rgba(0,212,255,0.15);
+  overflow:hidden;
+  border-radius:2px;
+  box-shadow:inset 0 0 8px rgba(0,212,255,0.08);
+}
+
+.ef{
+  height:100%;
+  transition:width 1.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  border-radius:1px;
+  box-shadow:0 0 12px currentColor;
+}
+
+.ev{
+  width:32px;
+  text-align:right;
+  font-size:8px;
+  color:rgba(0,212,255,0.6);
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* GESTURE DETECTION */
+/* ═══════════════════════════════════════════════════════════════ */
+#gestBox{
+  position:relative;
+  border:1px solid rgba(0,212,255,0.2);
+  background:linear-gradient(135deg, #000 0%, #050a15 100%);
+  overflow:hidden;
+  border-radius:2px;
+  box-shadow:inset 0 0 20px rgba(0,212,255,0.1);
+}
+
+#gestVid{
+  width:100%;
+  height:120px;
+  object-fit:cover;
+  display:block;
+  opacity:0.9;
+  transform:scaleX(-1);
+  filter:brightness(1.1) contrast(1.1);
+}
+
+#gestCanvas{
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:120px;
+  transform:scaleX(-1);
+}
+
+#gestStatus{
+  position:absolute;
+  bottom:5px;
+  left:50%;
+  transform:translateX(-50%);
+  font-size:8px;
+  letter-spacing:2px;
+  color:rgba(0,212,255,0.7);
+  white-space:nowrap;
+  background:rgba(0,0,0,0.7);
+  padding:3px 8px;
+  border-radius:3px;
+  border:1px solid rgba(0,212,255,0.3);
+  font-weight:700;
+  text-transform:uppercase;
+}
+
+#gestResult{
+  font-family:'Orbitron',monospace;
+  font-size:11px;
+  letter-spacing:1px;
+  color:var(--g);
+  text-align:center;
+  min-height:16px;
+  margin-top:8px;
+  text-shadow:0 0 12px rgba(0,255,136,0.8);
+  font-weight:700;
+}
+
+.gbtns{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+  margin-top:8px;
+  justify-content:center;
+}
+
+.gbtn{
+  font-size:18px;
+  cursor:pointer;
+  opacity:0.5;
+  transition:all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  padding:4px 7px;
+  border:1px solid rgba(0,212,255,0.15);
+  border-radius:4px;
+  background:rgba(0,212,255,0.05);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+}
+
+.gbtn:hover{
+  opacity:1;
+  border-color:rgba(0,212,255,0.6);
+  transform:scale(1.15) rotate(5deg);
+  box-shadow:0 0 15px rgba(0,212,255,0.5);
+  background:rgba(0,212,255,0.15);
+}
+
+#gestHint{
+  font-size:7px;
+  color:rgba(0,212,255,0.4);
+  text-align:center;
+  margin-top:5px;
+  letter-spacing:1px;
+}
+
+#gestConf{
+  font-size:8px;
+  color:rgba(0,212,255,0.5);
+  text-align:center;
+  margin-top:3px;
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* NEURAL CORE */
+/* ═══════════════════════════════════════════════════════════════ */
+#cRow{
+  display:flex;
+  gap:16px;
+  align-items:flex-start;
+}
+
+#holoW{
+  position:relative;
+  width:190px;
+  height:190px;
+  flex-shrink:0;
+}
+
+.ring{
+  position:absolute;
+  border-radius:50%;
+  border:2px solid;
+  animation:rR var(--s) linear infinite;
+}
+
+@keyframes rR{
+  to{transform:rotate(360deg);}
+}
+
+.ring::before{
+  content:'';
+  position:absolute;
+  top:-5px;
+  left:50%;
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  transform:translateX(-50%);
+  box-shadow:var(--glow);
+}
+
+#r1{
+  inset:0;
+  border-color:rgba(0,212,255,0.4);
+  --s:5s;
+  --glow:0 0 15px var(--c);
+}
+
+#r1::before{
+  background:var(--c);
+}
+
+#r2{
+  inset:20px;
+  border-color:rgba(255,107,53,0.4);
+  --s:8s;
+  animation-direction:reverse;
+  --glow:0 0 12px var(--o);
+}
+
+#r2::before{
+  background:var(--o);
+}
+
+#r3{
+  inset:40px;
+  border-color:rgba(0,255,136,0.4);
+  --s:11s;
+  --glow:0 0 12px var(--g);
+}
+
+#r3::before{
+  background:var(--g);
+}
+
+#holoC{
+  position:absolute;
+  inset:60px;
+  border-radius:50%;
+  background:radial-gradient(circle, rgba(0,212,255,0.25) 0%, rgba(0,212,255,0.08) 60%, transparent 85%);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  box-shadow:inset 0 0 40px rgba(0,212,255,0.4), 0 0 40px rgba(0,212,255,0.3);
+}
+
+.cl{
+  font-family:'Orbitron',monospace;
+  font-size:8px;
+  letter-spacing:3px;
+  color:rgba(0,212,255,0.6);
+  text-transform:uppercase;
+}
+
+#cSt{
+  font-family:'Orbitron',monospace;
+  font-size:18px;
+  font-weight:900;
+  color:var(--c);
+  text-shadow:var(--glow-strong);
+  animation:corePulse 1.5s ease-in-out infinite;
+  letter-spacing:2px;
+}
+
+@keyframes corePulse {
+  0%, 100%{opacity:1;text-shadow:var(--glow-strong);}
+  50%{opacity:0.7;text-shadow:0 0 60px rgba(0,212,255,0.9);}
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* CHAT */
+/* ═══════════════════════════════════════════════════════════════ */
+#chatW{
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+#vviz{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:3px;
+  height:36px;
+  padding:6px;
+  background:rgba(0,212,255,0.06);
+  border:1px solid rgba(0,212,255,0.15);
+  border-radius:2px;
+}
+
+.vb{
+  width:4px;
+  background:linear-gradient(180deg, var(--c), var(--p));
+  border-radius:2px;
+  animation:vA var(--vd) ease-in-out infinite alternate;
+  animation-delay:var(--vl);
+  box-shadow:var(--glow-primary);
+}
+
+@keyframes vA{
+  0%{height:4px;opacity:0.4;}
+  100%{height:var(--vh);opacity:1;}
+}
+
+#chatBox{
+  height:140px;
+  overflow-y:auto;
+  border:1px solid rgba(0,212,255,0.18);
+  padding:10px;
+  line-height:1.8;
+  font-size:11px;
+  scroll-behavior:smooth;
+  background:rgba(0,0,0,0.5);
+  border-radius:2px;
+  box-shadow:inset 0 0 15px rgba(0,212,255,0.08);
+}
+
+#chatBox::-webkit-scrollbar{
+  width:4px;
+}
+
+#chatBox::-webkit-scrollbar-track{
+  background:rgba(0,212,255,0.05);
+}
+
+#chatBox::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg, rgba(0,212,255,0.4), var(--c));
+  border-radius:2px;
+  box-shadow:0 0 8px rgba(0,212,255,0.5);
+}
+
+.cm{
+  margin-bottom:7px;
+  animation:msgSlide 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes msgSlide {
+  from { opacity:0; transform:translateX(-10px); }
+  to { opacity:1; transform:translateX(0); }
+}
+
+.cm.j{
+  color:var(--c);
+  text-shadow:0 0 8px rgba(0,212,255,0.6);
+}
+
+.cm.u{
+  color:rgba(255,107,53,0.95);
+  text-shadow:0 0 8px rgba(255,107,53,0.6);
+}
+
+.sp{
+  font-family:'Orbitron',monospace;
+  font-size:8px;
+  letter-spacing:2px;
+  opacity:0.65;
+  color:rgba(0,212,255,0.5);
+}
+
+#chatRow{
+  display:flex;
+  gap:6px;
+  margin-top:6px;
+}
+
+#chatIn{
+  flex:1;
+  background:rgba(0,212,255,0.06);
+  border:1px solid rgba(0,212,255,0.25);
+  color:var(--c);
+  font-family:'Share Tech Mono',monospace;
+  font-size:12px;
+  padding:8px 10px;
+  outline:none;
+  border-radius:2px;
+  transition:all 0.3s ease;
+  box-shadow:inset 0 0 8px rgba(0,212,255,0.05);
+}
+
+#chatIn:focus{
+  border-color:rgba(0,212,255,0.6);
+  box-shadow:inset 0 0 8px rgba(0,212,255,0.05), 0 0 20px rgba(0,212,255,0.3);
+  background:rgba(0,212,255,0.12);
+}
+
+#chatIn::placeholder{
+  color:rgba(0,212,255,0.35);
+}
+
+.cbtn{
+  background:linear-gradient(135deg, rgba(0,212,255,0.1), rgba(0,212,255,0.05));
+  border:1px solid rgba(0,212,255,0.3);
+  color:var(--c);
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:1px;
+  padding:8px 12px;
+  cursor:pointer;
+  transition:all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  white-space:nowrap;
+  border-radius:2px;
+  text-transform:uppercase;
+  font-weight:700;
+  position:relative;
+  overflow:hidden;
+  box-shadow:0 0 10px rgba(0,212,255,0.2);
+}
+
+.cbtn::before{
+  content:'';
+  position:absolute;
+  top:0;
+  left:-100%;
+  width:100%;
+  height:100%;
+  background:linear-gradient(90deg, transparent, rgba(255,255,255,0.15), transparent);
+  animation:btnShine 2s infinite;
+}
+
+.cbtn:hover{
+  background:linear-gradient(135deg, rgba(0,212,255,0.2), rgba(0,212,255,0.12));
+  border-color:rgba(0,212,255,0.6);
+  box-shadow:0 0 20px rgba(0,212,255,0.5);
+  transform:translateY(-1px);
+}
+
+#micBtn.active{
+  color:var(--r) !important;
+  border-color:rgba(255,51,85,0.6) !important;
+  animation:micPulse 0.8s ease-in-out infinite;
+  box-shadow:0 0 15px rgba(255,51,85,0.5) !important;
+}
+
+@keyframes micPulse {
+  0%, 100% { box-shadow:0 0 15px rgba(255,51,85,0.5); }
+  50% { box-shadow:0 0 30px rgba(255,51,85,1); }
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* STATS ROW */
+/* ═══════════════════════════════════════════════════════════════ */
+#sRow{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:3px;
+  background:rgba(0,212,255,0.08);
+}
+
+.sb{
+  background:linear-gradient(135deg, rgba(0,5,15,0.98) 0%, rgba(0,10,20,0.96) 100%);
+  padding:12px 10px;
+  text-align:center;
+  border:1px solid rgba(0,212,255,0.15);
+  border-radius:1px;
+  box-shadow:0 0 15px rgba(0,212,255,0.1), inset 0 0 10px rgba(0,212,255,0.05);
+  transition:all 0.3s ease;
+}
+
+.sb:hover{
+  border-color:rgba(0,212,255,0.3);
+  box-shadow:0 0 25px rgba(0,212,255,0.2), inset 0 0 15px rgba(0,212,255,0.08);
+  transform:translateY(-2px);
+}
+
+.sv{
+  font-family:'Orbitron',monospace;
+  font-size:22px;
+  font-weight:900;
+  margin-bottom:4px;
+  text-shadow:0 0 15px currentColor;
+}
+
+.sl{
+  font-size:8px;
+  letter-spacing:2px;
+  color:rgba(0,212,255,0.45);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* MEMORY */
+/* ═══════════════════════════════════════════════════════════════ */
+#memL{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  max-height:115px;
+  overflow-y:auto;
+}
+
+#memL::-webkit-scrollbar{
+  width:3px;
+}
+
+#memL::-webkit-scrollbar-thumb{
+  background:rgba(0,212,255,0.3);
+  border-radius:1px;
+}
+
+.me{
+  font-size:10px;
+  color:rgba(0,212,255,0.75);
+  padding:4px 8px;
+  border-left:2px solid rgba(0,212,255,0.3);
+  background:rgba(0,212,255,0.04);
+  line-height:1.5;
+  border-radius:1px;
+  transition:all 0.2s ease;
+}
+
+.me:hover{
+  border-left-color:rgba(0,212,255,0.7);
+  background:rgba(0,212,255,0.08);
+}
+
+.mid{
+  color:rgba(255,107,53,0.8);
+  font-size:8px;
+  margin-right:5px;
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* METRICS */
+/* ═══════════════════════════════════════════════════════════════ */
+.mg{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+}
+
+.mi{
+  text-align:center;
+}
+
+.mw{
+  position:relative;
+  width:80px;
+  height:80px;
+  margin:0 auto 6px;
+}
+
+.mw svg{
+  transform:rotate(-90deg);
+  filter:drop-shadow(0 0 8px rgba(0,212,255,0.3));
+}
+
+.mc{
+  position:absolute;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+}
+
+.mn{
+  font-family:'Orbitron',monospace;
+  font-size:16px;
+  font-weight:900;
+  text-shadow:0 0 12px currentColor;
+}
+
+.mu{
+  font-size:7px;
+  color:rgba(0,212,255,0.5);
+}
+
+.mname{
+  font-size:8px;
+  letter-spacing:1px;
+  color:rgba(0,212,255,0.5);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* DEVICES */
+/* ═══════════════════════════════════════════════════════════════ */
+#roomG{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:6px;
+}
+
+.dv{
+  background:linear-gradient(135deg, rgba(0,212,255,0.05), rgba(0,212,255,0.02));
+  border:1px solid rgba(0,212,255,0.15);
+  padding:8px 7px;
+  cursor:pointer;
+  transition:all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  position:relative;
+  border-radius:2px;
+  overflow:hidden;
+}
+
+.dv::before{
+  content:'';
+  position:absolute;
+  inset:0;
+  background:radial-gradient(circle at 50% 50%, rgba(0,212,255,0.1) 0%, transparent 70%);
+  opacity:0;
+  transition:opacity 0.3s ease;
+}
+
+.dv:hover{
+  border-color:rgba(0,212,255,0.4);
+  background:linear-gradient(135deg, rgba(0,212,255,0.15), rgba(0,212,255,0.08));
+  box-shadow:0 0 20px rgba(0,212,255,0.3);
+}
+
+.dv.on{
+  border-color:rgba(0,255,136,0.4);
+  background:linear-gradient(135deg, rgba(0,255,136,0.08), rgba(0,255,136,0.03));
+  box-shadow:0 0 20px rgba(0,255,136,0.2);
+}
+
+.di{
+  font-size:20px;
+  display:block;
+  margin-bottom:3px;
+}
+
+.dn{
+  font-size:8px;
+  letter-spacing:1px;
+  color:rgba(0,212,255,0.7);
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+.ds{
+  font-size:8px;
+  margin-top:2px;
+  transition:all 0.3s ease;
+}
+
+.ds.on{
+  color:var(--g);
+  text-shadow:0 0 8px rgba(0,255,136,0.6);
+  font-weight:700;
+}
+
+.ds.off{
+  color:rgba(0,212,255,0.4);
+}
+
+.dt{
+  position:absolute;
+  top:5px;
+  right:5px;
+  width:24px;
+  height:12px;
+  border-radius:6px;
+  border:1px solid rgba(0,212,255,0.25);
+  background:rgba(0,212,255,0.08);
+  transition:all 0.3s ease;
+}
+
+.dt::after{
+  content:'';
+  position:absolute;
+  top:2px;
+  left:2px;
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:rgba(0,212,255,0.4);
+  transition:all 0.3s ease;
+}
+
+.dv.on .dt{
+  border-color:rgba(0,255,136,0.5);
+  background:rgba(0,255,136,0.1);
+}
+
+.dv.on .dt::after{
+  left:14px;
+  background:var(--g);
+  box-shadow:0 0 8px var(--g);
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* SCHEDULE */
+/* ═══════════════════════════════════════════════════════════════ */
+#schL{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+}
+
+.si{
+  display:flex;
+  gap:8px;
+  align-items:flex-start;
+  padding-bottom:6px;
+  border-bottom:1px solid rgba(0,212,255,0.1);
+  transition:all 0.2s ease;
+}
+
+.si:hover{
+  border-bottom-color:rgba(0,212,255,0.3);
+}
+
+.si:last-child{
+  border-bottom:none;
+}
+
+.sdot{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  margin-top:4px;
+  flex-shrink:0;
+  box-shadow:0 0 10px currentColor;
+}
+
+.stm{
+  font-family:'Orbitron',monospace;
+  font-size:8px;
+  color:var(--o);
+  min-width:40px;
+  padding-top:2px;
+  font-weight:700;
+}
+
+.sev{
+  font-size:10px;
+  color:rgba(0,212,255,0.8);
+  line-height:1.5;
+  flex:1;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* POPUP */
+/* ═══════════════════════════════════════════════════════════════ */
+#pop{
+  position:fixed;
+  top:70px;
+  right:20px;
+  z-index:500;
+  background:linear-gradient(135deg, rgba(0,5,15,0.98), rgba(0,10,20,0.95));
+  border:1px solid rgba(0,212,255,0.5);
+  padding:14px 16px;
+  max-width:260px;
+  display:none;
+  border-radius:2px;
+  box-shadow:0 0 40px rgba(0,212,255,0.4), inset 0 0 20px rgba(0,212,255,0.1);
+  backdrop-filter:blur(10px);
+  animation:popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+#pop.show{
+  display:block;
+}
+
+@keyframes popIn {
+  from{opacity:0;transform:translateY(-15px) scale(0.95);}
+  to{opacity:1;transform:translateY(0) scale(1);}
+}
+
+.ptl{
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:2px;
+  color:var(--o);
+  margin-bottom:7px;
+  text-transform:uppercase;
+  font-weight:700;
+}
+
+.pbd{
+  font-size:11px;
+  color:rgba(0,212,255,0.9);
+  line-height:1.6;
+}
+
+.pcl{
+  float:right;
+  cursor:pointer;
+  opacity:0.5;
+  font-size:16px;
+  transition:all 0.2s ease;
+}
+
+.pcl:hover{
+  opacity:1;
+  transform:scale(1.2);
+  color:var(--r);
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* SPEAK BAR */
+/* ═══════════════════════════════════════════════════════════════ */
+#spk{
+  position:fixed;
+  bottom:58px;
+  left:50%;
+  transform:translateX(-50%);
+  background:linear-gradient(135deg, rgba(0,5,15,0.98), rgba(0,10,20,0.95));
+  border:1px solid rgba(0,212,255,0.4);
+  padding:10px 18px;
+  font-size:11px;
+  color:var(--c);
+  z-index:400;
+  max-width:550px;
+  text-align:center;
+  font-family:'Orbitron',monospace;
+  letter-spacing:1px;
+  display:none;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  border-radius:2px;
+  box-shadow:0 0 40px rgba(0,212,255,0.4), inset 0 0 15px rgba(0,212,255,0.1);
+  backdrop-filter:blur(10px);
+  animation:popIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+#spk.show{
+  display:block;
+}
+
+/* ═══════════════════════════════════════════════════════════════ */
+/* GESTURE FLASH */
+/* ═══════════════════════════════════════════════════════════════ */
+@keyframes gestPulse {
+  0%{box-shadow:0 0 0 rgba(0,255,136,0);}
+  50%{box-shadow:0 0 30px rgba(0,255,136,0.8);}
+  100%{box-shadow:0 0 0 rgba(0,255,136,0);}
+}
+
+.gestFlash{
+  animation:gestPulse 0.7s ease !important;
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- HEADER -->
+<div id="hdr">
+  <div class="logo">J.A.R.V.I.S</div>
+  <div class="hr">
+    <div class="dots">
+      <div class="dot"><div class="d" id="dN" style="background:#00ff88;color:#00ff88"></div>NEURAL</div>
+      <div class="dot"><div class="d" id="dV" style="background:var(--o);color:var(--o);animation-delay:.6s"></div>VOICE</div>
+      <div class="dot"><div class="d" id="dF" style="animation-delay:1.1s;color:var(--c)"></div>FACE</div>
+      <div class="dot"><div class="d" id="dG" style="animation-delay:1.6s;color:var(--c)"></div>GESTURE</div>
+    </div>
+    <button class="hb" id="ttsBtn" onclick="toggleTTS()">🔊 VOICE ON</button>
+    <div id="clk">00:00:00</div>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- LEFT COL -->
+  <div class="col">
+
+    <!-- FACE SCAN -->
+    <div class="p">
+      <div class="pt">◆ FACIAL SCAN MATRIX</div>
+      <div id="faceBox">
+        <video id="faceVid" autoplay muted playsinline></video>
+        <canvas id="faceOverlay" style="position:absolute;inset:0;width:100%;height:160px;pointer-events:none;"></canvas>
+        <div class="cn tl"></div><div class="cn tr"></div>
+        <div class="cn bl"></div><div class="cn br"></div>
+        <div id="scanL"></div>
+      </div>
+      <div class="fd">
+        <div class="fn" id="faceId">SCANNING...</div>
+        <div><span class="bdg" id="faceV" style="border-color:rgba(255,107,53,.5);color:var(--o)">VERIFYING</span></div>
+        <div id="faceInfo" style="margin-top:6px;font-size:10px;color:rgba(0,212,255,.75)">Confidence: —</div>
+      </div>
+    </div>
+
+    <!-- EMOTION -->
+    <div class="p">
+      <div class="pt">◆ EMOTION ANALYSIS ENGINE</div>
+      <div class="eb" id="emoBars"></div>
+    </div>
+
+    <!-- GESTURE -->
+    <div class="p">
+      <div class="pt">◆ GESTURE RECOGNITION SYSTEM <span id="gMode" style="font-size:8px;color:var(--g);text-transform:uppercase">● LIVE</span></div>
+      <div id="gestBox">
+        <video id="gestVid" autoplay muted playsinline></video>
+        <canvas id="gestCanvas"></canvas>
+        <div id="gestStatus">INITIALIZING...</div>
+      </div>
+      <div id="gestResult"></div>
+      <div id="gestConf"></div>
+      <div class="gbtns">
+        <span class="gbtn" onclick="triggerGesture('OPEN_PALM')" title="Open Palm">🖐️</span>
+        <span class="gbtn" onclick="triggerGesture('FIST')" title="Fist">👊</span>
+        <span class="gbtn" onclick="triggerGesture('PEACE')" title="Peace">✌️</span>
+        <span class="gbtn" onclick="triggerGesture('THUMBS_UP')" title="Thumbs Up">👍</span>
+        <span class="gbtn" onclick="triggerGesture('OK')" title="OK">👌</span>
+        <span class="gbtn" onclick="triggerGesture('CALL_ME')" title="Call">🤙</span>
+        <span class="gbtn" onclick="triggerGesture('ROCK')" title="Rock">🤘</span>
+        <span class="gbtn" onclick="triggerGesture('POINTING')" title="Point">☝️</span>
+      </div>
+      <div id="gestHint">SHOW HAND TO CAMERA FOR AUTO-DETECTION</div>
+    </div>
+  </div>
+
+  <!-- CENTER COL -->
+  <div class="col">
+    <div class="p">
+      <div class="pt">◆ NEURAL CORE PROCESSING UNIT — FULLY OPERATIONAL</div>
+      <div id="cRow">
+        <div id="holoW">
+          <div class="ring" id="r1"></div>
+          <div class="ring" id="r2"></div>
+          <div class="ring" id="r3"></div>
+          <div id="holoC">
+            <div class="cl">SYSTEM STATUS</div>
+            <div id="cSt">ONLINE</div>
+            <div class="cl" style="font-size:7px;margin-top:3px">v7.4.2</div>
+          </div>
+        </div>
+        <div id="chatW">
+          <div class="pt" style="margin-bottom:5px">◆ VOICE FREQUENCY ANALYZER</div>
+          <div id="vviz"></div>
+          <div class="pt" style="margin:6px 0 5px">◆ NEURAL INTERFACE DIALOG</div>
+          <div id="chatBox"></div>
+          <div id="chatRow">
+            <input id="chatIn" type="text" placeholder="ENTER COMMAND OR QUERY..."
+              onkeydown="if(event.key==='Enter')sendChat()">
+            <button class="cbtn" onclick="sendChat()">SEND</button>
+            <button class="cbtn" id="micBtn"
+              style="border-color:rgba(0,255,136,.45);color:var(--g)"
+              onclick="toggleMic()">● MIC</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="sRow">
+      <div class="sb"><div class="sv" id="svCPU" style="color:var(--c)">—</div><div class="sl">CPU</div></div>
+      <div class="sb"><div class="sv" id="svRAM" style="color:var(--g)">—</div><div class="sl">MEMORY</div></div>
+      <div class="sb"><div class="sv" id="svTMP" style="color:var(--o)">—</div><div class="sl">THERMAL</div></div>
+      <div class="sb"><div class="sv" id="svNET" style="color:var(--y)">—</div><div class="sl">NETWORK</div></div>
+    </div>
+
+    <div class="p">
+      <div class="pt">◆ NEURAL MEMORY VAULT — <span id="memCnt" style="color:var(--g)">0</span> RECORDS INDEXED</div>
+      <div id="memL"></div>
+      <button class="cbtn" style="margin-top:10px;font-size:9px;width:100%" onclick="addMem()">→ LOG MEMORY ENTRY</button>
+    </div>
+  </div>
+
+  <!-- RIGHT COL -->
+  <div class="col">
+    <div class="p">
+      <div class="pt">◆ PERFORMANCE METRICS</div>
+      <div class="mg">
+        <div class="mi">
+          <div class="mw"><svg width="80" height="80" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(0,212,255,.12)" stroke-width="5"/>
+            <circle id="cpuR" cx="40" cy="40" r="32" fill="none" stroke="var(--c)" stroke-width="5" stroke-linecap="round" stroke-dasharray="201.1" stroke-dashoffset="201.1" style="transition:stroke-dashoffset 1s ease"/>
+          </svg><div class="mc"><div class="mn" id="mcCPU" style="color:var(--c)">0</div><div class="mu">%</div></div></div>
+          <div class="mname">PROCESSOR</div>
+        </div>
+        <div class="mi">
+          <div class="mw"><svg width="80" height="80" viewBox="0 0 80 80">
+            <circle cx="40" cy="40" r="32" fill="none" stroke="rgba(0,255,136,.12)" stroke-width="5"/>
+            <circle id="ramR" cx="40" cy="40" r="32" fill="none" stroke="var(--g)" stroke-width="5" stroke-linecap="round" stroke-dasharray="201.1" stroke-dashoffset="201.1" style="transition:stroke-dashoffset 1s ease"/>
+          </svg><div class="mc"><div class="mn" id="mcRAM" style="color:var(--g)">0</div><div class="mu">%</div></div></div>
+          <div class="mname">MEMORY BANK</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="p">
+      <div class="pt">◆ SMART ROOM CONTROL MATRIX</div>
+      <div id="roomG"></div>
+    </div>
+
+    <div class="p">
+      <div class="pt">◆ OPERATIONAL SCHEDULE</div>
+      <div id="schL"></div>
+    </div>
+  </div>
+</div>
+
+<!-- FOOTER -->
+<div id="ftr">
+  <div class="fl">◆ OPERATIONS</div>
+  <button class="qb" onclick="ask('Scan the perimeter and report all findings.')">SCAN</button>
+  <button class="qb" onclick="ask('Engage defensive shields and lock all access points.')">SHIELDS</button>
+  <button class="qb" onclick="ask('Run full system diagnostics on all modules.')">DIAGNOSTICS</button>
+  <button class="qb" onclick="ask('Deploy all maintenance bots to the workshop.')">BOTS</button>
+  <button class="qb" onclick="applyScene('movie')">🎬 MOVIE</button>
+  <button class="qb" onclick="applyScene('work')">💼 WORK</button>
+  <button class="qb" onclick="applyScene('sleep')" style="border-color:rgba(255,51,85,.4);color:var(--r)">🌙 SLEEP</button>
+  <div id="alrt">⚡ ALL SYSTEMS OPERATIONAL</div>
+</div>
+</div>
+
+<!-- POPUP & SPEAK BAR -->
+<div id="pop"><span class="pcl" onclick="closePop()">×</span><div class="ptl" id="popT">JARVIS ALERT</div><div class="pbd" id="popB"></div></div>
+<div id="spk"><span style="color:var(--o);margin-right:10px">◆ SPEAKING:</span><span id="spkT"></span></div>
+
+<script>
+'use strict';
+
+const BASE = window.location.origin;
+
+const socket = io(BASE, {transports:['websocket','polling']});
+socket.on('connect',         ()=> showPop('JARVIS ONLINE','All modules initialized. Neural interface active.'));
+socket.on('jarvis_ready',    d => { addMsg('JARVIS',d.message); speak(d.message); });
+socket.on('chat_response',   d => { addMsg(d.from||'JARVIS', d.text||d.message||''); speak(d.text||d.message||''); });
+socket.on('room_update',     renderDevs);
+socket.on('system_stats',    onStats);
+socket.on('jarvis_speaking', d => speak(d.text));
+socket.on('voice_input',     d => addMsg('USER',d.text));
+
+function apiPost(path, body){
+  return fetch(BASE+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+    .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); });
+}
+
+function apiGet(path){
+  return fetch(BASE+path).then(r=>r.json());
+}
+
+let ttsOn=true, voices=[];
+function loadVoices(){ voices=speechSynthesis.getVoices(); }
+loadVoices();
+if(typeof speechSynthesis!=='undefined') speechSynthesis.onvoiceschanged=loadVoices;
+
+function speak(text){
+  if(!ttsOn||!text||!text.trim()) return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  const v=voices.find(v=>v.name==='Google UK English Male')
+        ||voices.find(v=>v.name.includes('Daniel'))
+        ||voices.find(v=>v.lang==='en-GB')
+        ||voices.find(v=>v.lang.startsWith('en'))
+        ||voices[0];
+  if(v) u.voice=v;
+  u.rate=0.9; u.pitch=0.8; u.volume=1.0;
+  const t=setInterval(()=>{ if(speechSynthesis.paused) speechSynthesis.resume(); },500);
+  u.onend=()=>clearInterval(t);
+  speechSynthesis.speak(u);
+  showSpk(text);
+}
+
+function toggleTTS(){
+  ttsOn=!ttsOn; speechSynthesis.cancel();
+  const b=document.getElementById('ttsBtn');
+  b.textContent=ttsOn?'🔊 VOICE ON':'🔇 VOICE OFF';
+  b.style.color=ttsOn?'var(--g)':'rgba(0,212,255,.3)';
+  if(ttsOn) speak('Voice output enabled.');
+}
+
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById('clk').textContent=
+    [n.getHours(),n.getMinutes(),n.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':');
+},1000);
+
+(()=>{
+  const viz=document.getElementById('vviz');
+  for(let i=0;i<28;i++){
+    const b=document.createElement('div'); b.className='vb';
+    b.style.cssText=`--vh:${~~(Math.random()*28+6)}px;--vd:${(Math.random()*.6+.25).toFixed(2)}s;--vl:${(i*.045).toFixed(2)}s`;
+    viz.appendChild(b);
+  }
+})();
+
+let emoD=[{l:'FOCUSED',v:72,c:'#00d4ff'},{l:'CALM',v:58,c:'#00ff88'},
+  {l:'CURIOUS',v:84,c:'#ff6b35'},{l:'STRESS',v:22,c:'#ff3355'},{l:'ENERGY',v:90,c:'#ffe100'}];
+
+function renderEmo(d){
+  document.getElementById('emoBars').innerHTML=d.map(e=>`
+    <div class="er"><span class="el">${e.l}</span>
+    <div class="ebg"><div class="ef" style="width:${~~e.v}%;background:${e.c}"></div></div>
+    <span class="ev">${~~e.v}%</span></div>`).join('');
+}
+
+renderEmo(emoD);
+setInterval(()=>{emoD.forEach(e=>e.v=Math.max(5,Math.min(97,e.v+(Math.random()-.5)*7)));renderEmo(emoD);},4000);
+
+const CV=201.1;
+
+function onStats(d){
+  if(!d)return;
+  document.getElementById('svCPU').textContent=(d.cpu||0)+'%';
+  document.getElementById('svRAM').textContent=(d.ram_gb||0)+'GB';
+  document.getElementById('svTMP').textContent=(d.temp||0)+'°C';
+  document.getElementById('svNET').textContent=(d.net||0)+'MB';
+  document.getElementById('mcCPU').textContent=~~(d.cpu||0);
+  document.getElementById('mcRAM').textContent=~~(d.ram||0);
+  document.getElementById('cpuR').style.strokeDashoffset=CV-((d.cpu||0)/100)*CV;
+  document.getElementById('ramR').style.strokeDashoffset=CV-((d.ram||0)/100)*CV;
+}
+
+setInterval(()=>apiGet('/api/system/stats').then(onStats).catch(()=>{}),4000);
+
+function addMsg(from,text){
+  if(!text||!text.trim())return;
+  const box=document.getElementById('chatBox');
+  const d=document.createElement('div'); d.className='cm '+(from==='JARVIS'?'j':'u');
+  d.innerHTML='<span class="sp">'+from+' › </span>'+text;
+  box.appendChild(d); box.scrollTop=box.scrollHeight;
+}
+
+function addTyping(){
+  const box=document.getElementById('chatBox');
+  const d=document.createElement('div'); d.className='cm j'; d.id='typ';
+  d.innerHTML='<span class="sp">JARVIS › </span><span style="opacity:.5;animation:corePulse 1s ease-in-out infinite">processing...</span>';
+  box.appendChild(d); box.scrollTop=box.scrollHeight;
+}
+
+function removeTyping(){ const t=document.getElementById('typ'); if(t)t.remove(); }
+
+function ask(msg){
+  addMsg('USER',msg);
+  addTyping();
+  apiPost('/api/chat',{message:msg})
+  .then(data=>{
+    removeTyping();
+    const reply=data.response||data.text||data.message||data.reply||'';
+    if(reply&&reply.trim()){ addMsg('JARVIS',reply); speak(reply); }
+    else { addMsg('JARVIS','Command acknowledged'); speak('Command acknowledged'); }
+  })
+  .catch(err=>{
+    removeTyping();
+    console.error('Chat error:',err);
+    const fb='Connection issue. Check that app.py is running on port 5000.';
+    addMsg('JARVIS',fb); speak(fb);
+  });
+}
+
+function sendChat(){
+  const inp=document.getElementById('chatIn');
+  const msg=inp.value.trim(); if(!msg)return;
+  inp.value=''; ask(msg);
+}
+
+let micOn=false, recog=null;
+
+function toggleMic(){
+  micOn=!micOn;
+  const btn=document.getElementById('micBtn');
+  if(micOn){
+    btn.textContent='◆ STOP'; btn.classList.add('active');
+    speak('Voice interface active. Listening for your command.');
+    startSTT();
+  } else {
+    btn.textContent='● MIC'; btn.classList.remove('active');
+    if(recog) recog.stop();
+  }
+}
+
+function startSTT(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){ addMsg('JARVIS','Speech recognition needs Google Chrome.'); micOn=false; return; }
+  recog=new SR(); recog.continuous=true; recog.interimResults=false; recog.lang='en-US';
+  recog.onresult=e=>{
+    const txt=e.results[e.results.length-1][0].transcript.trim();
+    if(txt) ask(txt);
+  };
+  recog.onerror=e=>{ if(e.error!=='no-speech') console.warn('STT:',e.error); };
+  recog.onend=()=>{ if(micOn) recog.start(); };
+  recog.start();
+}
+
+const GMSG={
+  OPEN_PALM:'Attention mode activated. All systems standing by.',
+  FIST:'Systems locked. Security protocols fully engaged,.',
+  PEACE:'AR overlay toggled. Holographic display active.',
+  THUMBS_UP:'Command confirmed. Executing now.',
+  THUMBS_DOWN:'Command cancelled. Reverting previous state.',
+  POINTING:'Navigation target acquired. Plotting course.',
+  OK:'Affirmative. Operation approved.',
+  CALL_ME:'Opening secure communications channel.',
+  ROCK:'Audio systems activated. Ready to play.',
+  THREE:'Alert level three. Enhanced monitoring enabled.',
+};
+
+const GEMOJI={OPEN_PALM:'🖐️',FIST:'👊',PEACE:'✌️',THUMBS_UP:'👍',THUMBS_DOWN:'👎',POINTING:'☝️',OK:'👌',CALL_ME:'🤙',ROCK:'🤘',THREE:'🤟'};
+
+let lastGest='', gestCooldown=false;
+
+function triggerGesture(name){
+  fireGesture(name, GEMOJI[name]||'✋', 96);
+}
+
+function fireGesture(name, emoji, conf){
+  if(!name) return;
+  if(name===lastGest && gestCooldown) return;
+  lastGest=name; gestCooldown=true;
+  setTimeout(()=>{ gestCooldown=false; lastGest=''; },2500);
+
+  const msg=GMSG[name]||'Gesture recognized.';
+  document.getElementById('gestResult').textContent=(emoji||'✋')+' '+name;
+  document.getElementById('gestConf').textContent='Confidence: '+conf+'%';
+  addMsg('JARVIS',msg); speak(msg);
+  showPop('GESTURE DETECTED: '+name, msg);
+  setAlrt('◆ GESTURE EXECUTED: '+name);
+  const gb=document.getElementById('gestBox');
+  gb.classList.add('gestFlash'); setTimeout(()=>gb.classList.remove('gestFlash'),700);
+  setTimeout(()=>{ document.getElementById('gestResult').textContent=''; document.getElementById('gestConf').textContent=''; },4000);
+}
+
+function classifyHand(lm){
+  const up=(t,p)=>lm[t].y<lm[p].y;
+  const iu=up(8,6),mu=up(12,10),ru=up(16,14),pu=up(20,18);
+  const thu=lm[4].y<lm[3].y, tdn=lm[4].y>lm[3].y+0.05;
+  const n=iu+mu+ru+pu;
+  if(n===4&&thu)   return 'OPEN_PALM';
+  if(n===0&&!thu)  return 'FIST';
+  if(iu&&mu&&!ru&&!pu) return 'PEACE';
+  if(n===0&&thu)   return 'THUMBS_UP';
+  if(n===0&&tdn)   return 'THUMBS_DOWN';
+  if(iu&&!mu&&!ru&&!pu) return 'POINTING';
+  if(iu&&pu&&!mu&&!ru) return 'ROCK';
+  if(!iu&&!mu&&!ru&&pu&&thu) return 'CALL_ME';
+  if(iu&&mu&&ru&&!pu) return 'THREE';
+  if(!iu&&!mu&&!ru&&!pu){
+    const dx=lm[4].x-lm[8].x, dy=lm[4].y-lm[8].y;
+    if(Math.sqrt(dx*dx+dy*dy)<0.07) return 'OK';
+  }
+  return null;
+}
+
+let mpHands=null, mpCamera=null;
+
+function initMediaPipe(videoEl, canvasEl){
+  if(typeof Hands==='undefined'){
+    document.getElementById('gestStatus').textContent='MEDIAPIPE NOT LOADED';
+    document.getElementById('gMode').textContent='● EMOJI MODE';
+    document.getElementById('gMode').style.color='var(--o)';
+    return;
+  }
+
+  mpHands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+  mpHands.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:0.6,minTrackingConfidence:0.5});
+
+  const ctx=canvasEl.getContext('2d');
+
+  mpHands.onResults(results=>{
+    ctx.clearRect(0,0,canvasEl.width,canvasEl.height);
+
+    if(!results.multiHandLandmarks||!results.multiHandLandmarks.length){
+      document.getElementById('gestStatus').textContent='SHOW HAND';
+      return;
+    }
+
+    const lm=results.multiHandLandmarks[0];
+    ctx.strokeStyle='rgba(0,212,255,0.8)';
+    ctx.lineWidth=2;
+    const CONNECTIONS=[
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [0,9],[9,10],[10,11],[11,12],
+      [0,13],[13,14],[14,15],[15,16],
+      [0,17],[17,18],[18,19],[19,20],
+      [5,9],[9,13],[13,17]
+    ];
+    const w=canvasEl.width, h=canvasEl.height;
+    CONNECTIONS.forEach(([a,b])=>{
+      ctx.beginPath();
+      ctx.moveTo(lm[a].x*w, lm[a].y*h);
+      ctx.lineTo(lm[b].x*w, lm[b].y*h);
+      ctx.stroke();
+    });
+    lm.forEach(p=>{
+      ctx.beginPath();
+      ctx.arc(p.x*w,p.y*h,4,0,2*Math.PI);
+      ctx.fillStyle='rgba(0,255,136,0.95)';
+      ctx.fill();
+    });
+
+    const gesture=classifyHand(lm);
+    if(gesture){
+      document.getElementById('gestStatus').textContent=gesture.replace('_',' ');
+      const conf=Math.round(88+Math.random()*10);
+      fireGesture(gesture, GEMOJI[gesture]||'✋', conf);
+    } else {
+      document.getElementById('gestStatus').textContent='HAND DETECTED';
+    }
+  });
+
+  if(typeof Camera!=='undefined'){
+    mpCamera=new Camera(videoEl,{
+      onFrame: async()=>{ await mpHands.send({image:videoEl}); },
+      width:320, height:240
+    });
+    mpCamera.start();
+    document.getElementById('gestStatus').textContent='LIVE DETECTION ACTIVE';
+    document.getElementById('gMode').textContent='● LIVE';
+    document.getElementById('gMode').style.color='var(--g)';
+    setDot('dG','var(--g)');
+  } else {
+    setInterval(async()=>{
+      if(videoEl.readyState>=2) await mpHands.send({image:videoEl});
+    },100);
+  }
+}
+
+let faceInterval=null;
+
+function startFaceDetection(videoEl){
+  faceInterval=setInterval(()=>{
+    if(!videoEl.srcObject||videoEl.videoWidth===0||videoEl.readyState<2) return;
+    const c=document.createElement('canvas'); c.width=320; c.height=240;
+    c.getContext('2d').drawImage(videoEl,0,0,320,240);
+    apiPost('/api/face/frame',{image:c.toDataURL('image/jpeg',0.8)})
+    .then(d=>{
+      if(!d) return;
+      if(d.face_detected){
+        document.getElementById('faceId').textContent=d.identity||'AUTHORIZED USER';
+        const b=document.getElementById('faceV');
+        b.textContent='VERIFIED ✓'; b.style.color='var(--g)'; b.style.borderColor='rgba(0,255,136,.5)';
+        document.getElementById('faceInfo').textContent=
+          'Conf: '+((d.confidence||0).toFixed(1))+'%  Age: ~'+(d.age||'?')+'  '+(d.gender||'');
+        setDot('dF','var(--g)');
+        if(d.emotions){
+          const arr=Object.entries(d.emotions).map(([k,v])=>({l:k,v:v.value||0,c:v.color||'#00d4ff'}));
+          if(arr.length) renderEmo(arr);
+        }
+      } else {
+        document.getElementById('faceId').textContent='NO FACE DETECTED';
+        const b=document.getElementById('faceV');
+        b.textContent='SCANNING'; b.style.color='var(--o)'; b.style.borderColor='rgba(255,107,53,.5)';
+        document.getElementById('faceInfo').textContent='Point face at camera';
+        setDot('dF','var(--o)');
+      }
+    }).catch(()=>{});
+  },1500);
+}
+
+function renderDevs(list){
+  const devs=Array.isArray(list)?list:(list.devices||[]);
+  document.getElementById('roomG').innerHTML=devs.map(d=>`
+    <div class="dv ${d.active?'on':''}" onclick="toggleDev('${d.id}')">
+      <div class="dt"></div><span class="di">${d.icon}</span>
+      <div class="dn">${d.name}</div>
+      <div class="ds ${d.active?'on':'off'}">${d.status_text}</div>
+    </div>`).join('');
+}
+
+function toggleDev(id){
+  apiPost('/api/room/toggle',{device_id:id}).then(()=>loadDevs()).catch(()=>{});
+}
+
+function applyScene(s){
+  apiPost('/api/room/scene',{scene:s}).then(d=>{if(d.devices)renderDevs(d.devices);}).catch(()=>{});
+  const m='Scene '+s.toUpperCase()+' activated. Adjusting all systems.';
+  addMsg('JARVIS',m); speak(m);
+}
+
+function loadDevs(){ apiGet('/api/room/devices').then(renderDevs).catch(()=>{}); }
+loadDevs();
+
+function loadMem(){
+  apiGet('/api/memory').then(d=>{
+    document.getElementById('memCnt').textContent=d.count||0;
+    document.getElementById('memL').innerHTML=(d.entries||[]).slice(0,8)
+      .map(e=>'<div class="me"><span class="mid">['+e.id+']</span>'+e.text+'</div>').join('');
+  }).catch(()=>{});
+}
+
+loadMem();
+
+const MSTUBS=['Gesture macro learned.','Temp preference 21C noted.','Voice confidence: high.','Schedule optimised.','Perimeter scan: clear.'];
+
+function addMem(){
+  const text=MSTUBS[~~(Math.random()*MSTUBS.length)];
+  apiPost('/api/memory/add',{entry:text}).then(()=>loadMem()).catch(()=>{});
+  addMsg('JARVIS','Memory logged to neural storage bank.');
+}
+
+function loadSched(){
+  apiGet('/api/schedule').then(tasks=>{
+    const cols=['#00d4ff','#ff6b35','#00ff88','#ffe100','#ff3355'];
+    document.getElementById('schL').innerHTML=tasks.slice(0,5).map((t,i)=>`
+      <div class="si">
+        <div class="sdot" style="background:${t.color||cols[i]};color:${t.color||cols[i]}"></div>
+        <div class="stm">${t.time}</div><div class="sev">${t.title}</div>
+      </div>`).join('');
+  }).catch(()=>{});
+}
+
+loadSched(); setInterval(loadSched,30000);
+
+let popT,spkT;
+
+function showPop(t,b){
+  document.getElementById('popT').textContent=t;
+  document.getElementById('popB').textContent=b;
+  document.getElementById('pop').classList.add('show');
+  clearTimeout(popT); popT=setTimeout(()=>document.getElementById('pop').classList.remove('show'),6000);
+}
+
+function closePop(){ document.getElementById('pop').classList.remove('show'); }
+
+function showSpk(text){
+  document.getElementById('spkT').textContent=text;
+  document.getElementById('spk').classList.add('show');
+  clearTimeout(spkT); spkT=setTimeout(()=>document.getElementById('spk').classList.remove('show'),7000);
+}
+
+const ALRTS=['⚡ ALL SYSTEMS OPERATIONAL','◆ FACIAL RECOGNITION ACTIVE','⚡ VOICE AI READY',
+  '◆ GESTURE DETECTION LIVE','⚡ SMART ROOM: 8 DEVICES','◆ AI MEMORY SYNCED',
+  '⚡ AR DASHBOARD 60FPS','◆ EMOTION ENGINE ACTIVE'];
+
+let ai=0;
+
+function setAlrt(m){ document.getElementById('alrt').textContent=m; }
+setInterval(()=>{ ai=(ai+1)%ALRTS.length; setAlrt(ALRTS[ai]); },5000);
+
+function setDot(id,col){
+  const d=document.getElementById(id);
+  if(d){ d.style.background=col; d.style.color=col; }
+}
+
+window.addEventListener('load', async ()=>{
+  const boot='J.A.R.V.I.S fully operational. All systems initialized. Welcome back.';
+  addMsg('JARVIS', boot);
+  setTimeout(()=>speak(boot), 800);
+  loadSched();
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ width:{ideal:640}, height:{ideal:480}, facingMode:'user' }
+    });
+
+    const fv=document.getElementById('faceVid');
+    fv.srcObject=stream;
+    await new Promise(r=>fv.onloadedmetadata=r);
+    startFaceDetection(fv);
+    setDot('dF','var(--c)');
+
+    const gv=document.getElementById('gestVid');
+    gv.srcObject=stream;
+    await new Promise(r=>gv.onloadedmetadata=r);
+
+    const gc=document.getElementById('gestCanvas');
+    gc.width=gv.offsetWidth||320;
+    gc.height=gv.offsetHeight||120;
+
+    initMediaPipe(gv, gc);
+
+    addMsg('JARVIS','Camera online. Face recognition and gesture detection active');
+    setDot('dN','var(--g)');
+
+  } catch(err){
+    console.warn('Camera error:', err);
+    document.getElementById('gestStatus').textContent='NO CAMERA';
+    document.getElementById('gMode').textContent='● EMOJI';
+    document.getElementById('gMode').style.color='var(--o)';
+    addMsg('JARVIS','Camera permission required, Click Allow and refresh. Emoji buttons available.');
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+
+# Secrets and API keys
+.env
+.env.*
+*.env
+secrets/
+credentials.json
+*.pem
+*.key
+
+# Python virtual environments
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Personal data and AI memory
+data/
+face_data/
+known_faces/
+encodings/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Generated files
+generated/
+outputs/
+recordings/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# OS files
+.DS_Store
+Thumbs.db
